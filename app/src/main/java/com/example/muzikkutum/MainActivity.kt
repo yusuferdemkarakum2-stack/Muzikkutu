@@ -255,6 +255,47 @@ class MainActivity : Activity() {
         } catch (_: Exception) {}
     }
 
+
+    private fun openYouTubeMusicSearch() {
+        val query = search.text.toString().trim()
+        if (query.isEmpty()) {
+            Toast.makeText(this, "Önce şarkı veya sanatçı adı yaz.", Toast.LENGTH_SHORT).show()
+            search.requestFocus()
+            return
+        }
+        val url = "https://music.youtube.com/search?q=" + android.net.Uri.encode(query)
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+            setPackage("com.google.android.apps.youtube.music")
+        }
+        try {
+            startActivity(intent)
+        } catch (_: Exception) {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        }
+    }
+
+    private fun onTrackSelected(index: Int) {
+        if (index == currentIndex && player != null) {
+            togglePlayback()
+        } else {
+            playAt(index)
+        }
+    }
+
+    private fun stopPlayback() {
+        playbackToken++
+        isPreparing = false
+        player?.setOnPreparedListener(null)
+        player?.setOnCompletionListener(null)
+        player?.setOnErrorListener(null)
+        player?.release()
+        player = null
+        currentIndex = -1
+        playButton.text = "▶"
+        nowTitle.text = "Henüz şarkı çalmıyor"
+        renderTracks()
+    }
+
     override fun onDestroy() {
         player?.release(); player = null; super.onDestroy()
     }
