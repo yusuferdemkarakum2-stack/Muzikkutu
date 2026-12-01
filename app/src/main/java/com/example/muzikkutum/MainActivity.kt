@@ -2,85 +2,249 @@ package com.example.muzikkutum
 
 import android.app.Activity
 import android.content.Intent
+import android.graphics.Color
+import android.graphics.Typeface
 import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Bundle
+import android.provider.OpenableColumns
 import android.view.Gravity
-import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.TextView
+import android.widget.*
+import org.json.JSONArray
+
+data class Track(val uri: Uri, val title: String)
 
 class MainActivity : Activity() {
+    private val tracks = mutableListOf<Track>()
     private var player: MediaPlayer? = null
-    private lateinit var status: TextView
+    private var currentIndex = -1
+    private var isPreparing = false
+    private lateinit var listBox: LinearLayout
+    private lateinit var nowTitle: TextView
+    private lateinit var playButton: TextView
+    private lateinit var search: EditText
+    private lateinit var countLabel: TextView
+    private val bg = Color.rgb(13, 14, 25)
+    private val panel = Color.rgb(25, 27, 44)
+    private val purple = Color.rgb(157, 108, 255)
+    private val muted = Color.rgb(157, 160, 180)
     private val pickAudio = 1001
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val layout = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(28, 28, 28, 28)
-        }
-        val title = TextView(this).apply {
-            text = "🎵 Müzik Kutum"
-            textSize = 30f
-            gravity = Gravity.CENTER
-        }
-        status = TextView(this).apply {
-            text = "Dinlemek için cihazından bir şarkı seç."
-            textSize = 16f
-            gravity = Gravity.CENTER
-            setPadding(0, 28, 0, 28)
-        }
-        val choose = Button(this).apply {
-            text = "Şarkı Ekle"
-            setOnClickListener {
-                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                    addCategory(Intent.CATEGORY_OPENABLE)
-                    type = "audio/*"
-                }
-                startActivityForResult(intent, pickAudio)
-            }
-        }
-        val toggle = Button(this).apply {
-            text = "Oynat / Duraklat"
-            setOnClickListener {
-                val p = player
-                if (p == null) status.text = "Önce bir şarkı ekle."
-                else if (p.isPlaying) { p.pause(); status.text = "Duraklatıldı" }
-                else { p.start(); status.text = "Çalıyor" }
-            }
-        }
-        layout.addView(title)
-        layout.addView(status)
-        layout.addView(choose)
-        layout.addView(toggle)
-        setContentView(layout)
+        window.statusBarColor = bg
+        window.navigationBarColor = bg
+        loadTracks()
+        buildScreen()
     }
 
-    @Deprecated("Deprecated in Android, retained for broad compatibility")
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    private fun text(value: String, size: Float, color: Int, bold: Boolean = false): TextView =
+        TextView(this).apply {
+            text = value
+            textSize = size
+            setTextColor(color)
+            if (bold) setTypeface(typeface, Typeface.BOLD)
+        }
+
+    private fun rounded(color: Int, radius: Float): android.graphics.drawable.GradientDrawable =
+        android.graphics.drawable.GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = dp(radius.toInt()).toFloat()
+        }
+
+    private fun buildScreen() {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(18), dp(20), dp(10))
+            setBackgroundColor(bg)
+        }
+        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val brand = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, -2, 1f) }
+        brand.addView(text("MÜZİK KUTUM", 12f, purple, true))
+        brand.addView(text("Müziğin, senin dünyan.", 22f, Color.WHITE, true))
+        val addTop = TextView(this).apply {
+            text = "＋"; textSize = 30f; gravity = Gravity.CENTER; setTextColor(Color.WHITE)
+            background = rounded(purple, 18f); setPadding(dp(14), 0, dp(14), dp(4))
+            setOnClickListener { chooseTracks() }
+        }
+        top.addView(brand); top.addView(addTop); root.addView(top)
+
+        val searchWrap = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            background = rounded(panel, 16f); setPadding(dp(14), 0, dp(14), 0)
+            layoutParams = LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(22); bottomMargin = dp(18) }
+        }
+        searchWrap.addView(text("⌕", 26f, muted))
+        search = EditText(this).apply {
+            hint = "Şarkı veya sanatçı ara"; setHintTextColor(muted); setTextColor(Color.WHITE)
+            textSize = 15f; singleLine = true; background = null; setPadding(dp(10), 0, 0, 0)
+            addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { renderTracks() }
+                override fun afterTextChanged(s: android.text.Editable?) {}
+            })
+        }
+        searchWrap.addView(search, LinearLayout.LayoutParams(0, -1, 1f)); root.addView(searchWrap)
+
+        val heading = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        heading.addView(text("Şarkılarım", 20f, Color.WHITE, true), LinearLayout.LayoutParams(0, -2, 1f))
+        countLabel = text("\${tracks.size} parça", 13f, muted)
+        heading.addView(countLabel); root.addView(heading)
+        val hint = text("Cihazından müzik ekle, kendi listeni oluştur.", 13f, muted)
+        hint.setPadding(0, dp(5), 0, dp(14)); root.addView(hint)
+
+        val scroll = ScrollView(this).apply { isFillViewport = true }
+        listBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        scroll.addView(listBox); root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        val mini = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            background = rounded(Color.rgb(35, 30, 57), 18f); setPadding(dp(14), dp(10), dp(12), dp(10))
+            layoutParams = LinearLayout.LayoutParams(-1, dp(76)).apply { topMargin = dp(12) }
+        }
+        val disc = TextView(this).apply {
+            text = "♫"; textSize = 24f; gravity = Gravity.CENTER; setTextColor(Color.WHITE)
+            background = rounded(purple, 14f); layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
+        }
+        val info = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, dp(8), 0); layoutParams = LinearLayout.LayoutParams(0, -2, 1f) }
+        nowTitle = text("Henüz şarkı çalmıyor", 14f, Color.WHITE, true)
+        info.addView(nowTitle); info.addView(text("Şimdi çalınıyor", 11f, muted))
+        val prev = text("|◀", 17f, muted, true).apply { setOnClickListener { playAt(currentIndex - 1) } }
+        playButton = text("▶", 23f, Color.WHITE, true).apply {
+            gravity = Gravity.CENTER; setOnClickListener { togglePlayback() }; setPadding(dp(10), dp(6), dp(8), dp(6))
+        }
+        val next = text("▶|", 17f, muted, true).apply { setPadding(dp(10), 0, 0, 0); setOnClickListener { playAt(currentIndex + 1) } }
+        mini.addView(disc); mini.addView(info); mini.addView(prev); mini.addView(playButton); mini.addView(next)
+        root.addView(mini); setContentView(root); renderTracks()
+    }
+
+    private fun chooseTracks() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE); type = "audio/*"; putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+        }
+        startActivityForResult(intent, pickAudio)
+    }
+
+    @Deprecated("Deprecated Android callback retained for compatibility")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == pickAudio && resultCode == RESULT_OK) {
-            val uri: Uri = data?.data ?: return
-            try {
-                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            } catch (_: Exception) {}
-            player?.release()
+        if (requestCode != pickAudio || resultCode != RESULT_OK || data == null) return
+        val found = mutableListOf<Uri>()
+        data.clipData?.let { clip -> for (i in 0 until clip.itemCount) found.add(clip.getItemAt(i).uri) }
+        data.data?.let { if (!found.contains(it)) found.add(it) }
+        found.forEach { uri ->
+            try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
+            if (tracks.none { it.uri == uri }) tracks.add(Track(uri, displayName(uri)))
+        }
+        saveTracks(); renderTracks()
+        if (currentIndex < 0 && tracks.isNotEmpty()) playAt(0)
+    }
+
+    private fun displayName(uri: Uri): String {
+        var name = "Bilinmeyen şarkı"
+        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+            if (it.moveToFirst()) name = it.getString(0) ?: name
+        }
+        return name.substringBeforeLast(".")
+    }
+
+    private fun renderTracks() {
+        if (!::listBox.isInitialized) return
+        listBox.removeAllViews()
+        val query = if (::search.isInitialized) search.text.toString().trim().lowercase() else ""
+        val filtered = tracks.withIndex().filter { it.value.title.lowercase().contains(query) }
+        if (::countLabel.isInitialized) countLabel.text = "\${tracks.size} parça"
+        if (filtered.isEmpty()) {
+            val empty = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+                setPadding(dp(20), dp(38), dp(20), dp(38)); background = rounded(panel, 18f)
+            }
+            empty.addView(text("♫", 42f, purple, true))
+            empty.addView(text(if (tracks.isEmpty()) "Henüz müzik eklemedin" else "Sonuç bulunamadı", 17f, Color.WHITE, true))
+            empty.addView(text("＋ düğmesine dokunarak cihazından şarkı seç.", 13f, muted))
+            listBox.addView(empty)
+        }
+        filtered.forEach { indexed ->
+            val index = indexed.index; val track = indexed.value
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                background = rounded(if (index == currentIndex) Color.rgb(43, 35, 69) else panel, 15f)
+                setPadding(dp(12), dp(11), dp(12), dp(11))
+                layoutParams = LinearLayout.LayoutParams(-1, dp(68)).apply { bottomMargin = dp(8) }
+                setOnClickListener { playAt(index) }
+            }
+            val icon = TextView(this).apply {
+                text = if (index == currentIndex) "♫" else "♪"; textSize = 22f; gravity = Gravity.CENTER
+                setTextColor(purple); background = rounded(Color.rgb(45, 39, 65), 12f)
+                layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
+            }
+            val labels = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, dp(4), 0)
+                layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+            }
+            labels.addView(text(track.title, 14f, Color.WHITE, true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+            labels.addView(text(if (index == currentIndex) "Şimdi çalınıyor" else "Yerel müzik", 11f, muted))
+            row.addView(icon); row.addView(labels)
+            row.addView(text(if (index == currentIndex && player?.isPlaying == true) "Ⅱ" else "▶", 18f, Color.WHITE, true))
+            listBox.addView(row)
+        }
+    }
+
+    private fun playAt(requested: Int) {
+        if (tracks.isEmpty()) return
+        val index = ((requested % tracks.size) + tracks.size) % tracks.size
+        currentIndex = index; player?.release(); player = null; isPreparing = true
+        playButton.text = "…"; nowTitle.text = tracks[index].title; renderTracks()
+        try {
             player = MediaPlayer().apply {
-                setDataSource(this@MainActivity, uri)
-                setOnPreparedListener { it.start(); status.text = "Çalıyor: ${uri.lastPathSegment ?: "Şarkı"}" }
-                setOnErrorListener { _, _, _ -> status.text = "Bu ses dosyası açılamadı."; true }
+                setDataSource(this@MainActivity, tracks[index].uri)
+                setOnPreparedListener {
+                    isPreparing = false; it.start(); playButton.text = "Ⅱ"; renderTracks()
+                }
+                setOnCompletionListener { playAt(currentIndex + 1) }
+                setOnErrorListener { _, _, _ ->
+                    isPreparing = false; playButton.text = "▶"
+                    Toast.makeText(this@MainActivity, "Şarkı açılamadı.", Toast.LENGTH_SHORT).show(); true
+                }
                 prepareAsync()
             }
-            status.text = "Şarkı yükleniyor…"
+        } catch (_: Exception) {
+            isPreparing = false; playButton.text = "▶"
+            Toast.makeText(this, "Bu dosya oynatılamadı.", Toast.LENGTH_SHORT).show()
         }
+    }
+
+    private fun togglePlayback() {
+        val p = player
+        if (p == null) {
+            if (tracks.isNotEmpty()) playAt(if (currentIndex >= 0) currentIndex else 0)
+            else Toast.makeText(this, "Önce müzik ekle.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (isPreparing) return
+        if (p.isPlaying) { p.pause(); playButton.text = "▶" } else { p.start(); playButton.text = "Ⅱ" }
+        renderTracks()
+    }
+
+    private fun saveTracks() {
+        val array = JSONArray(); tracks.forEach { array.put(it.uri.toString()) }
+        getSharedPreferences("music_library", MODE_PRIVATE).edit().putString("uris", array.toString()).apply()
+    }
+
+    private fun loadTracks() {
+        val raw = getSharedPreferences("music_library", MODE_PRIVATE).getString("uris", "[]") ?: "[]"
+        try {
+            val array = JSONArray(raw)
+            for (i in 0 until array.length()) {
+                val uri = Uri.parse(array.getString(i))
+                tracks.add(Track(uri, displayName(uri)))
+            }
+        } catch (_: Exception) {}
     }
 
     override fun onDestroy() {
-        player?.release()
-        player = null
-        super.onDestroy()
+        player?.release(); player = null; super.onDestroy()
     }
 }
