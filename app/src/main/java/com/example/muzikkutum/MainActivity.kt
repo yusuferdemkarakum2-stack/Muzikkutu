@@ -79,7 +79,7 @@ class MainActivity : Activity() {
         searchWrap.addView(text("⌕", 26f, muted))
         search = EditText(this).apply {
             hint = "Şarkı veya sanatçı ara"; setHintTextColor(muted); setTextColor(Color.WHITE)
-            textSize = 15f; singleLine = true; background = null; setPadding(dp(10), 0, 0, 0)
+            textSize = 15f; setSingleLine(true); background = null; setPadding(dp(10), 0, 0, 0)
             addTextChangedListener(object : android.text.TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { renderTracks() }
