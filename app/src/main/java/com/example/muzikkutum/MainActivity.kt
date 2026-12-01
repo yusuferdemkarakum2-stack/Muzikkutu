@@ -19,6 +19,7 @@ class MainActivity : Activity() {
     private var player: MediaPlayer? = null
     private var currentIndex = -1
     private var isPreparing = false
+    private var playbackToken = 0
     private lateinit var listBox: LinearLayout
     private lateinit var nowTitle: TextView
     private lateinit var playButton: TextView
@@ -115,8 +116,9 @@ class MainActivity : Activity() {
         playButton = text("▶", 23f, Color.WHITE, true).apply {
             gravity = Gravity.CENTER; setOnClickListener { togglePlayback() }; setPadding(dp(10), dp(6), dp(8), dp(6))
         }
+        val stop = text("■", 16f, muted, true).apply { setPadding(dp(9), 0, 0, 0); setOnClickListener { stopPlayback() } }
         val next = text("▶|", 17f, muted, true).apply { setPadding(dp(10), 0, 0, 0); setOnClickListener { playAt(currentIndex + 1) } }
-        mini.addView(disc); mini.addView(info); mini.addView(prev); mini.addView(playButton); mini.addView(next)
+        mini.addView(disc); mini.addView(info); mini.addView(prev); mini.addView(playButton); mini.addView(stop); mini.addView(next)
         root.addView(mini); setContentView(root); renderTracks()
     }
 
@@ -173,7 +175,7 @@ class MainActivity : Activity() {
                 background = rounded(if (index == currentIndex) Color.rgb(43, 35, 69) else panel, 15f)
                 setPadding(dp(12), dp(11), dp(12), dp(11))
                 layoutParams = LinearLayout.LayoutParams(-1, dp(68)).apply { bottomMargin = dp(8) }
-                setOnClickListener { playAt(index) }
+                setOnClickListener { onTrackSelected(index) }
             }
             val icon = TextView(this).apply {
                 text = if (index == currentIndex) "♫" else "♪"; textSize = 22f; gravity = Gravity.CENTER
