@@ -11,6 +11,10 @@ import android.provider.OpenableColumns
 import android.view.Gravity
 import android.widget.*
 import org.json.JSONArray
+import java.io.File
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
 
 data class Track(val uri: Uri, val title: String)
 
@@ -89,14 +93,14 @@ class MainActivity : Activity() {
         }
         searchWrap.addView(search, LinearLayout.LayoutParams(0, -1, 1f)); root.addView(searchWrap)
 
-        val ytMusicSearch = TextView(this).apply {
-            text = "♫  YouTube Music'te ara"
+        val urlImport = TextView(this).apply {
+            text = "⇩  URL'den müzik ekle"
             textSize = 14f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
             background = rounded(Color.rgb(55, 39, 86), 14f)
             layoutParams = LinearLayout.LayoutParams(-1, dp(48)).apply { bottomMargin = dp(18) }
-            setOnClickListener { openYouTubeMusicSearch() }
+            setOnClickListener { showUrlImportDialog() }
         }
-        root.addView(ytMusicSearch)
+        root.addView(urlImport)
 
         val heading = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         heading.addView(text("Şarkılarım", 20f, Color.WHITE, true), LinearLayout.LayoutParams(0, -2, 1f))
@@ -129,6 +133,109 @@ class MainActivity : Activity() {
         val next = text("▶|", 17f, muted, true).apply { setPadding(dp(10), 0, 0, 0); setOnClickListener { playAt(currentIndex + 1) } }
         mini.addView(disc); mini.addView(info); mini.addView(prev); mini.addView(playButton); mini.addView(stop); mini.addView(next)
         root.addView(mini); setContentView(root); renderTracks()
+    }
+
+
+    private fun showUrlImportDialog() {
+        val field = EditText(this).apply {
+            hint = "https://.../sarki.mp3"
+            setTextColor(Color.WHITE)
+            setHintTextColor(muted)
+            setSingleLine(true)
+        }
+        val wrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), 0)
+            addView(field)
+            addView(text("Doğrudan MP3, M4A veya WAV ses dosyası bağlantısı kullan. YouTube/YouTube Music sayfa bağlantıları ses dosyası değildir.", 12f, muted))
+        }
+        val dialog = android.app.AlertDialog.Builder(this)
+            .setTitle("URL'den müzik ekle")
+            .setView(wrap)
+            .setNegativeButton("Vazgeç", null)
+            .setPositiveButton("İndir", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val value = field.text.toString().trim()
+                if (!value.startsWith("https://") && !value.startsWith("http://")) {
+                    field.error = "Geçerli bir http/https bağlantısı gir."
+                    return@setOnClickListener
+                }
+                dialog.dismiss()
+                downloadAudioUrl(value)
+            }
+        }
+        dialog.show()
+    }
+
+    private fun downloadAudioUrl(rawUrl: String) {
+        Toast.makeText(this, "Müzik indiriliyor…", Toast.LENGTH_SHORT).show()
+        Thread {
+            var tempFile: File? = null
+            try {
+                val connection = URL(rawUrl).openConnection() as HttpURLConnection
+                connection.connectTimeout = 15000
+                connection.readTimeout = 30000
+                connection.instanceFollowRedirects = true
+                connection.setRequestProperty("User-Agent", "MuzikKutum/1.0")
+                connection.connect()
+                val code = connection.responseCode
+                if (code !in 200..299) throw Exception("Sunucu yanıtı: " + code)
+                val mime = (connection.contentType ?: "").substringBefore(";").lowercase()
+                val path = URL(connection.url.toString()).path
+                val ext = path.substringAfterLast('.', "").lowercase()
+                val allowedExt = ext in listOf("mp3", "m4a", "aac", "wav", "ogg", "opus", "flac")
+                if (!mime.startsWith("audio/") && !allowedExt) {
+                    throw Exception("Bu bağlantı doğrudan ses dosyası değil. MP3/M4A/WAV dosya URL'si kullan.")
+                }
+                if (connection.contentLengthLong > 100L * 1024L * 1024L) throw Exception("Dosya 100 MB sınırını aşıyor.")
+                val extension = if (allowedExt) ext else when (mime) {
+                    "audio/mpeg" -> "mp3"
+                    "audio/mp4", "audio/x-m4a" -> "m4a"
+                    "audio/wav", "audio/x-wav" -> "wav"
+                    "audio/aac" -> "aac"
+                    "audio/ogg" -> "ogg"
+                    else -> "audio"
+                }
+                val folder = File(filesDir, "music")
+                folder.mkdirs()
+                val safeName = path.substringAfterLast('/').substringBeforeLast('.')
+                    .replace(Regex("[^A-Za-z0-9ğüşöçıİĞÜŞÖÇ _-]"), "_")
+                    .take(60).ifBlank { "Muzik_" + System.currentTimeMillis() }
+                tempFile = File.createTempFile("download_", "." + extension, folder)
+                connection.inputStream.use { input ->
+                    FileOutputStream(tempFile).use { output ->
+                        val buffer = ByteArray(8192)
+                        var copied = 0L
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            copied += count
+                            if (copied > 100L * 1024L * 1024L) throw Exception("Dosya 100 MB sınırını aşıyor.")
+                            output.write(buffer, 0, count)
+                        }
+                    }
+                }
+                val finalFile = File(folder, safeName + "_" + System.currentTimeMillis() + "." + extension)
+                if (!tempFile.renameTo(finalFile)) throw Exception("Dosya kaydedilemedi.")
+                tempFile = null
+                connection.disconnect()
+                runOnUiThread {
+                    val uri = Uri.fromFile(finalFile)
+                    tracks.add(Track(uri, safeName))
+                    saveTracks()
+                    renderTracks()
+                    Toast.makeText(this, "Müzik uygulama hafızasına kaydedildi.", Toast.LENGTH_LONG).show()
+                    playAt(tracks.lastIndex)
+                }
+            } catch (e: Exception) {
+                tempFile?.delete()
+                runOnUiThread {
+                    Toast.makeText(this, e.message ?: "İndirme başarısız.", Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
     }
 
     private fun chooseTracks() {
@@ -255,24 +362,6 @@ class MainActivity : Activity() {
         } catch (_: Exception) {}
     }
 
-
-    private fun openYouTubeMusicSearch() {
-        val query = search.text.toString().trim()
-        if (query.isEmpty()) {
-            Toast.makeText(this, "Önce şarkı veya sanatçı adı yaz.", Toast.LENGTH_SHORT).show()
-            search.requestFocus()
-            return
-        }
-        val url = "https://music.youtube.com/search?q=" + android.net.Uri.encode(query)
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
-            setPackage("com.google.android.apps.youtube.music")
-        }
-        try {
-            startActivity(intent)
-        } catch (_: Exception) {
-            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-        }
-    }
 
     private fun onTrackSelected(index: Int) {
         if (index == currentIndex && player != null) {
