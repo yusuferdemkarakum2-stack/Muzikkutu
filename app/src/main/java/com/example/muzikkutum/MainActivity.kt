@@ -89,6 +89,15 @@ class MainActivity : Activity() {
         }
         searchWrap.addView(search, LinearLayout.LayoutParams(0, -1, 1f)); root.addView(searchWrap)
 
+        val ytMusicSearch = TextView(this).apply {
+            text = "♫  YouTube Music'te ara"
+            textSize = 14f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            background = rounded(Color.rgb(55, 39, 86), 14f)
+            layoutParams = LinearLayout.LayoutParams(-1, dp(48)).apply { bottomMargin = dp(18) }
+            setOnClickListener { openYouTubeMusicSearch() }
+        }
+        root.addView(ytMusicSearch)
+
         val heading = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         heading.addView(text("Şarkılarım", 20f, Color.WHITE, true), LinearLayout.LayoutParams(0, -2, 1f))
         countLabel = text("\${tracks.size} parça", 13f, muted)
