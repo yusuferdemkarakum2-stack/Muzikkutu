@@ -190,7 +190,7 @@ class MusicPlaybackService : Service() {
             .addAction(action("10 sn ileri", ACTION_FORWARD, 4))
             .addAction(action("Sonraki", ACTION_NEXT, 5))
         if (Build.VERSION.SDK_INT >= 21) {
-            builder.setStyle(Notification.MediaStyle().setMediaSession(session?.sessionToken)
+            builder.setStyle(NotificationCompat.MediaStyle()
                 .setShowActionsInCompactView(0, 2, 4))
         }
         return builder.build()
