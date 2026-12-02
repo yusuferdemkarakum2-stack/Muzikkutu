@@ -12,8 +12,6 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
-import androidx.core.app.NotificationCompat
-import androidx.media.app.NotificationCompat.MediaStyle
 
 class MusicPlaybackService : Service() {
     companion object {
@@ -165,7 +163,7 @@ class MusicPlaybackService : Service() {
         val launch = packageManager.getLaunchIntentForPackage(packageName)
         val content = PendingIntent.getActivity(this, 0, launch ?: Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        fun action(label: String, action: String, request: Int): NotificationCompat.Action {
+        fun action(label: String, action: String, request: Int): Notification.Action {
             val i = Intent(this, MusicPlaybackService::class.java).setAction(action)
             val pi = PendingIntent.getService(this, request, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             val icon = when (action) {
@@ -175,14 +173,14 @@ class MusicPlaybackService : Service() {
                 ACTION_REWIND -> android.R.drawable.ic_media_rew
                 else -> android.R.drawable.ic_media_ff
             }
-            return NotificationCompat.Action(icon, label, pi)
+            return Notification.Action.Builder(icon, label, pi).build()
         }
-        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
+        val builder = Notification.Builder(this)
             .setSmallIcon(android.R.drawable.ic_media_play)
             .setContentTitle(title)
             .setContentText("Müzik Kutum")
             .setContentIntent(content)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setOnlyAlertOnce(true)
             .setOngoing(player?.isPlaying == true)
             .addAction(action("Önceki", ACTION_PREVIOUS, 1))
@@ -191,7 +189,8 @@ class MusicPlaybackService : Service() {
             .addAction(action("10 sn ileri", ACTION_FORWARD, 4))
             .addAction(action("Sonraki", ACTION_NEXT, 5))
         if (Build.VERSION.SDK_INT >= 21) {
-            builder.setStyle(MediaStyle().setMediaSession(session?.sessionToken)
+            if (Build.VERSION.SDK_INT >= 26) builder.setChannelId(CHANNEL_ID)
+            builder.setStyle(Notification.MediaStyle().setMediaSession(session?.sessionToken)
                 .setShowActionsInCompactView(0, 2, 4))
         }
         return builder.build()
