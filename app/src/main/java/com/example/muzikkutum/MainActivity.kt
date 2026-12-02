@@ -78,6 +78,7 @@ class MainActivity : Activity() {
             background = rounded(panel, 18f)
             clipToOutline = true
         }
+        brand.addView(cover)
         brand.addView(text("YE MUZIK", 12f, purple, true))
         brand.addView(text("Müziğin, senin dünyan.", 22f, Color.WHITE, true))
 
