@@ -112,6 +112,15 @@ class MainActivity : Activity() {
         }
         root.addView(onlineSearch)
 
+        val googleSearch = TextView(this).apply {
+            text = "⌕  Google'da müzik ara"
+            textSize = 14f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            background = rounded(Color.rgb(57, 57, 75), 14f)
+            layoutParams = LinearLayout.LayoutParams(-1, dp(48)).apply { bottomMargin = dp(18) }
+            setOnClickListener { showGoogleSearchDialog() }
+        }
+        root.addView(googleSearch)
+
         val heading = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         heading.addView(text("Şarkılarım", 20f, Color.WHITE, true), LinearLayout.LayoutParams(0, -2, 1f))
         countLabel = text("\${tracks.size} parça", 13f, muted)
@@ -251,6 +260,33 @@ class MainActivity : Activity() {
                 }
             }
         }.start()
+    }
+
+    private fun showGoogleSearchDialog() {
+        val field = EditText(this).apply {
+            hint = "Şarkı veya sanatçı adı"
+            setTextColor(Color.WHITE); setHintTextColor(muted); setSingleLine(true)
+        }
+        val wrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0)
+            addView(field)
+            addView(text("Google sonuçları üçüncü taraf sitelerdir. İndirmeden önce sitenin lisansını ve indirme iznini kontrol et; sonuçların güvenli veya izinli olduğu garanti edilmez.", 12f, muted))
+        }
+        val dialog = android.app.AlertDialog.Builder(this).setTitle("Google'da müzik ara").setView(wrap)
+            .setNegativeButton("Kapat", null).setPositiveButton("Google'da ara", null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val query = field.text.toString().trim()
+                if (query.isBlank()) { field.error = "Bir şarkı veya sanatçı yaz."; return@setOnClickListener }
+                dialog.dismiss()
+                val searchText = "$query ücretsiz müzik indirme lisans"
+                val url = Uri.parse("https://www.google.com/search").buildUpon()
+                    .appendQueryParameter("q", searchText).build()
+                try { startActivity(Intent(Intent.ACTION_VIEW, url)) }
+                catch (_: Exception) { Toast.makeText(this, "Tarayıcı açılamadı.", Toast.LENGTH_SHORT).show() }
+            }
+        }
+        dialog.show()
     }
 
     private fun showJamendoSearchDialog() {
