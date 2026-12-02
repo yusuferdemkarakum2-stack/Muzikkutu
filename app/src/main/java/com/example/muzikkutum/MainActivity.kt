@@ -147,7 +147,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(8), dp(20), 0)
             addView(field)
-            addView(text("Doğrudan MP3, M4A veya WAV ses dosyası bağlantısı kullan. YouTube/YouTube Music sayfa bağlantıları ses dosyası değildir.", 12f, muted))
+            addView(text("MP3/M4A/WAV gibi doğrudan ses dosyası bağlantısı veya YouTube video bağlantısı ekleyebilirsin. YouTube bağlantıları YouTube uygulamasında açılır; ses dosyası olarak indirilmez.", 12f, muted))
         }
         val dialog = android.app.AlertDialog.Builder(this)
             .setTitle("URL'den müzik ekle")
@@ -160,6 +160,24 @@ class MainActivity : Activity() {
                 val value = field.text.toString().trim()
                 if (!value.startsWith("https://") && !value.startsWith("http://")) {
                     field.error = "Geçerli bir http/https bağlantısı gir."
+                    return@setOnClickListener
+                }
+                val host = try { Uri.parse(value).host?.lowercase()?.removePrefix("www.") ?: "" } catch (_: Exception) { "" }
+                if (host in listOf("youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be")) {
+                    val parsed = Uri.parse(value)
+                    val videoId = if (host == "youtu.be") parsed.lastPathSegment else parsed.getQueryParameter("v")
+                    if (videoId.isNullOrBlank()) {
+                        field.error = "Geçerli bir YouTube video bağlantısı gir."
+                        return@setOnClickListener
+                    }
+                    val youtubeUri = Uri.parse("youtube://$videoId")
+                    if (tracks.none { it.uri == youtubeUri }) {
+                        tracks.add(Track(youtubeUri, "YouTube • $videoId"))
+                        saveTracks()
+                        renderTracks()
+                    }
+                    dialog.dismiss()
+                    Toast.makeText(this, "YouTube bağlantısı listeye eklendi. Açmak için şarkıya dokun.", Toast.LENGTH_LONG).show()
                     return@setOnClickListener
                 }
                 dialog.dismiss()
@@ -261,6 +279,7 @@ class MainActivity : Activity() {
     }
 
     private fun displayName(uri: Uri): String {
+        if (uri.scheme == "youtube") return "YouTube • " + (uri.host ?: uri.lastPathSegment ?: "Video")
         var name = "Bilinmeyen şarkı"
         contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
             if (it.moveToFirst()) name = it.getString(0) ?: name
@@ -364,6 +383,16 @@ class MainActivity : Activity() {
 
 
     private fun onTrackSelected(index: Int) {
+        if (tracks[index].uri.scheme == "youtube") {
+            val videoId = tracks[index].uri.host ?: tracks[index].uri.lastPathSegment ?: return
+            val url = Uri.parse("https://www.youtube.com/watch?v=$videoId")
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, url).apply { setPackage("com.google.android.youtube") })
+            } catch (_: Exception) {
+                startActivity(Intent(Intent.ACTION_VIEW, url))
+            }
+            return
+        }
         if (index == currentIndex && player != null) {
             togglePlayback()
         } else {
