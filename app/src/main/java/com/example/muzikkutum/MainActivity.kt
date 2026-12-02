@@ -17,6 +17,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 data class Track(val uri: Uri, val title: String)
+data class JamendoTrack(val id: String, val name: String, val artist: String, val downloadUrl: String, val downloadAllowed: Boolean, val license: String)
 
 class MainActivity : Activity() {
     private val tracks = mutableListOf<Track>()
@@ -102,6 +103,15 @@ class MainActivity : Activity() {
         }
         root.addView(urlImport)
 
+        val onlineSearch = TextView(this).apply {
+            text = "♫  İnternetten müzik bul (Jamendo)"
+            textSize = 14f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            background = rounded(Color.rgb(38, 67, 75), 14f)
+            layoutParams = LinearLayout.LayoutParams(-1, dp(48)).apply { bottomMargin = dp(18) }
+            setOnClickListener { showJamendoSearchDialog() }
+        }
+        root.addView(onlineSearch)
+
         val heading = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         heading.addView(text("Şarkılarım", 20f, Color.WHITE, true), LinearLayout.LayoutParams(0, -2, 1f))
         countLabel = text("\${tracks.size} parça", 13f, muted)
@@ -147,7 +157,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(8), dp(20), 0)
             addView(field)
-            addView(text("MP3/M4A/WAV gibi doğrudan ses dosyası bağlantısı veya YouTube video bağlantısı ekleyebilirsin. YouTube bağlantıları YouTube uygulamasında açılır; ses dosyası olarak indirilmez.", 12f, muted))
+            addView(text("Yalnızca doğrudan ses dosyası bağlantıları indirilir. YouTube bağlantılarından ses çıkarılmaz.", 12f, muted))
         }
         val dialog = android.app.AlertDialog.Builder(this)
             .setTitle("URL'den müzik ekle")
@@ -164,20 +174,7 @@ class MainActivity : Activity() {
                 }
                 val host = try { Uri.parse(value).host?.lowercase()?.removePrefix("www.") ?: "" } catch (_: Exception) { "" }
                 if (host in listOf("youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be")) {
-                    val parsed = Uri.parse(value)
-                    val videoId = if (host == "youtu.be") parsed.lastPathSegment else parsed.getQueryParameter("v")
-                    if (videoId.isNullOrBlank()) {
-                        field.error = "Geçerli bir YouTube video bağlantısı gir."
-                        return@setOnClickListener
-                    }
-                    val youtubeUri = Uri.parse("youtube://$videoId")
-                    if (tracks.none { it.uri == youtubeUri }) {
-                        tracks.add(Track(youtubeUri, "YouTube • $videoId"))
-                        saveTracks()
-                        renderTracks()
-                    }
-                    dialog.dismiss()
-                    Toast.makeText(this, "YouTube bağlantısı listeye eklendi. Açmak için şarkıya dokun.", Toast.LENGTH_LONG).show()
+                    field.error = "YouTube bağlantısından ses indirilemez. İzinli bir MP3/M4A bağlantısı kullan."
                     return@setOnClickListener
                 }
                 dialog.dismiss()
@@ -187,7 +184,7 @@ class MainActivity : Activity() {
         dialog.show()
     }
 
-    private fun downloadAudioUrl(rawUrl: String) {
+    private fun downloadAudioUrl(rawUrl: String, preferredTitle: String? = null) {
         Toast.makeText(this, "Müzik indiriliyor…", Toast.LENGTH_SHORT).show()
         Thread {
             var tempFile: File? = null
@@ -218,7 +215,7 @@ class MainActivity : Activity() {
                 }
                 val folder = File(filesDir, "music")
                 folder.mkdirs()
-                val safeName = path.substringAfterLast('/').substringBeforeLast('.')
+                val safeName = (preferredTitle ?: path.substringAfterLast('/').substringBeforeLast('.'))
                     .replace(Regex("[^A-Za-z0-9ğüşöçıİĞÜŞÖÇ _-]"), "_")
                     .take(60).ifBlank { "Muzik_" + System.currentTimeMillis() }
                 tempFile = File.createTempFile("download_", "." + extension, folder)
@@ -254,6 +251,82 @@ class MainActivity : Activity() {
                 }
             }
         }.start()
+    }
+
+    private fun showJamendoSearchDialog() {
+        val savedId = getSharedPreferences("music_library", MODE_PRIVATE).getString("jamendo_client_id", "") ?: ""
+        val wrap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0) }
+        val queryField = EditText(this).apply { hint = "Şarkı veya sanatçı adı"; setTextColor(Color.WHITE); setHintTextColor(muted); setSingleLine(true) }
+        val clientField = EditText(this).apply { hint = "Jamendo Client ID"; setText(savedId); setTextColor(Color.WHITE); setHintTextColor(muted); setSingleLine(true) }
+        wrap.addView(queryField); wrap.addView(clientField)
+        wrap.addView(text("Sanatçının indirmeye izin verdiği Creative Commons parçaları aranır. Ücretsiz Client ID: developer.jamendo.com", 12f, muted))
+        val dialog = android.app.AlertDialog.Builder(this).setTitle("İnternetten müzik ara").setView(wrap)
+            .setNegativeButton("Kapat", null).setPositiveButton("Ara", null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val query = queryField.text.toString().trim()
+                val clientId = clientField.text.toString().trim()
+                if (query.isBlank()) { queryField.error = "Bir şarkı veya sanatçı yaz."; return@setOnClickListener }
+                if (clientId.isBlank()) { clientField.error = "Jamendo Client ID gerekli."; return@setOnClickListener }
+                getSharedPreferences("music_library", MODE_PRIVATE).edit().putString("jamendo_client_id", clientId).apply()
+                dialog.dismiss()
+                searchJamendo(query, clientId)
+            }
+        }
+        dialog.show()
+    }
+
+    private fun searchJamendo(query: String, clientId: String) {
+        Toast.makeText(this, "Jamendo'da aranıyor…", Toast.LENGTH_SHORT).show()
+        Thread {
+            try {
+                val q = java.net.URLEncoder.encode(query, "UTF-8")
+                val key = java.net.URLEncoder.encode(clientId, "UTF-8")
+                val endpoint = "https://api.jamendo.com/v3.0/tracks/?client_id=$key&format=json&limit=25&search=$q&include=licenses&audioformat=mp32"
+                val conn = URL(endpoint).openConnection() as HttpURLConnection
+                conn.connectTimeout = 15000; conn.readTimeout = 20000
+                conn.setRequestProperty("User-Agent", "MuzikKutum/1.0")
+                if (conn.responseCode !in 200..299) throw Exception("Jamendo sunucu yanıtı: ${conn.responseCode}")
+                val body = conn.inputStream.bufferedReader().use { it.readText() }
+                conn.disconnect()
+                val array = org.json.JSONObject(body).optJSONArray("results") ?: JSONArray()
+                val found = mutableListOf<JamendoTrack>()
+                for (i in 0 until array.length()) {
+                    val item = array.optJSONObject(i) ?: continue
+                    found.add(JamendoTrack(item.optString("id"), item.optString("name", "Bilinmeyen parça"),
+                        item.optString("artist_name", "Bilinmeyen sanatçı"), item.optString("audiodownload"),
+                        item.optBoolean("audiodownload_allowed", false),
+                        item.optJSONObject("licenses")?.optString("ccurl", "") ?: ""))
+                }
+                runOnUiThread { showJamendoResults(found) }
+            } catch (e: Exception) {
+                runOnUiThread { Toast.makeText(this, e.message ?: "Arama başarısız.", Toast.LENGTH_LONG).show() }
+            }
+        }.start()
+    }
+
+    private fun showJamendoResults(results: List<JamendoTrack>) {
+        if (results.isEmpty()) {
+            android.app.AlertDialog.Builder(this).setMessage("Sonuç bulunamadı. Başka bir arama dene.")
+                .setPositiveButton("Tamam", null).show()
+            return
+        }
+        val labels = results.map { t ->
+            t.name + " — " + t.artist + if (t.downloadAllowed && t.downloadUrl.isNotBlank()) "\n⬇ İndirmeye izin veriliyor" else "\nYalnızca dinlenebilir"
+        }.toTypedArray()
+        android.app.AlertDialog.Builder(this).setTitle("Jamendo sonuçları").setItems(labels) { _, which ->
+            val track = results[which]
+            if (!track.downloadAllowed || track.downloadUrl.isBlank()) {
+                Toast.makeText(this, "Sanatçı bu parçanın indirilmesine izin vermemiş.", Toast.LENGTH_LONG).show()
+            } else {
+                val licenseInfo = if (track.license.isNotBlank()) "\nLisans: " + track.license else ""
+                android.app.AlertDialog.Builder(this).setTitle(track.name)
+                    .setMessage(track.artist + licenseInfo + "\n\nParçayı indirip çevrimdışı kütüphanene ekleyelim mi?")
+                    .setNegativeButton("Vazgeç", null)
+                    .setPositiveButton("İndir") { _, _ -> downloadAudioUrl(track.downloadUrl, track.name + " - " + track.artist) }
+                    .show()
+            }
+        }.setNegativeButton("Kapat", null).show()
     }
 
     private fun chooseTracks() {
