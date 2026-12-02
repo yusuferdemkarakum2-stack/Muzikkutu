@@ -188,7 +188,6 @@ class MusicPlaybackService : Service() {
             .addAction(action("Önceki", ACTION_PREVIOUS, 1))
             .addAction(action("10 sn geri", ACTION_REWIND, 2))
             .addAction(action(if (player?.isPlaying == true) "Duraklat" else "Oynat", ACTION_TOGGLE, 3))
-            .addAction(action("10 sn ileri", ACTION_FORWARD, 4))
             .addAction(action("Sonraki", ACTION_NEXT, 5))
             .addAction(action("Kapat", ACTION_DISMISS, 6))
         if (Build.VERSION.SDK_INT >= 21) {
