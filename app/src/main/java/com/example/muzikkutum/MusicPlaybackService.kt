@@ -13,6 +13,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import androidx.core.app.NotificationCompat
+import androidx.media.app.NotificationCompat.MediaStyle
 
 class MusicPlaybackService : Service() {
     companion object {
@@ -190,7 +191,7 @@ class MusicPlaybackService : Service() {
             .addAction(action("10 sn ileri", ACTION_FORWARD, 4))
             .addAction(action("Sonraki", ACTION_NEXT, 5))
         if (Build.VERSION.SDK_INT >= 21) {
-            builder.setStyle(NotificationCompat.MediaStyle()
+            builder.setStyle(MediaStyle().setMediaSession(session?.sessionToken)
                 .setShowActionsInCompactView(0, 2, 4))
         }
         return builder.build()
