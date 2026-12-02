@@ -23,6 +23,7 @@ class MusicPlaybackService : Service() {
         const val ACTION_SEEK = "music.SEEK"
         const val ACTION_REWIND = "music.REWIND"
         const val ACTION_FORWARD = "music.FORWARD"
+        const val ACTION_DISMISS = ACTION_STOP
         const val EXTRA_URIS = "uris"
         const val EXTRA_TITLES = "titles"
         const val EXTRA_INDEX = "index"
@@ -170,6 +171,7 @@ class MusicPlaybackService : Service() {
                 ACTION_PREVIOUS -> android.R.drawable.ic_media_previous
                 ACTION_NEXT -> android.R.drawable.ic_media_next
                 ACTION_TOGGLE -> if (player?.isPlaying == true) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
+                ACTION_STOP -> android.R.drawable.ic_menu_close_clear_cancel
                 ACTION_REWIND -> android.R.drawable.ic_media_rew
                 else -> android.R.drawable.ic_media_ff
             }
@@ -182,12 +184,13 @@ class MusicPlaybackService : Service() {
             .setContentIntent(content)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setOnlyAlertOnce(true)
-            .setOngoing(player?.isPlaying == true)
+            .setOngoing(false)
             .addAction(action("Önceki", ACTION_PREVIOUS, 1))
             .addAction(action("10 sn geri", ACTION_REWIND, 2))
             .addAction(action(if (player?.isPlaying == true) "Duraklat" else "Oynat", ACTION_TOGGLE, 3))
             .addAction(action("10 sn ileri", ACTION_FORWARD, 4))
             .addAction(action("Sonraki", ACTION_NEXT, 5))
+            .addAction(action("Kapat", ACTION_DISMISS, 6))
         if (Build.VERSION.SDK_INT >= 21) {
             if (Build.VERSION.SDK_INT >= 26) builder.setChannelId(CHANNEL_ID)
             builder.setStyle(Notification.MediaStyle().setMediaSession(session?.sessionToken)
