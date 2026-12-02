@@ -4,7 +4,6 @@ import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
-import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
@@ -21,7 +20,7 @@ data class JamendoTrack(val id: String, val name: String, val artist: String, va
 
 class MainActivity : Activity() {
     private val tracks = mutableListOf<Track>()
-    private var player: MediaPlayer? = null
+    private var isPlayingUi = false
     private var currentIndex = -1
     private var isPreparing = false
     private var playbackToken = 0
@@ -41,6 +40,9 @@ class MainActivity : Activity() {
         window.statusBarColor = bg
         window.navigationBarColor = bg
         loadTracks()
+        if (android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 2001)
+        }
         buildScreen()
     }
 
@@ -452,58 +454,49 @@ class MainActivity : Activity() {
             labels.addView(text(track.title, 14f, Color.WHITE, true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
             labels.addView(text(if (index == currentIndex) "Şimdi çalınıyor" else "Yerel müzik", 11f, muted))
             row.addView(icon); row.addView(labels)
-            row.addView(text(if (index == currentIndex && player?.isPlaying == true) "Ⅱ" else "▶", 18f, Color.WHITE, true))
+            row.addView(text(if (index == currentIndex && isPlayingUi) "Ⅱ" else "▶", 18f, Color.WHITE, true))
             listBox.addView(row)
         }
     }
 
+    private fun serviceIntent(action: String): Intent = Intent(this, MusicPlaybackService::class.java).setAction(action)
+
     private fun playAt(requested: Int) {
         if (tracks.isEmpty()) return
         val index = ((requested % tracks.size) + tracks.size) % tracks.size
-        currentIndex = index; player?.release(); player = null; isPreparing = true
-        playButton.text = "…"; nowTitle.text = tracks[index].title; renderTracks()
+        currentIndex = index
+        isPlayingUi = true
+        nowTitle.text = tracks[index].title
+        playButton.text = "Ⅱ"
+        renderTracks()
+        val intent = serviceIntent(MusicPlaybackService.ACTION_PLAY).apply {
+            putStringArrayListExtra(MusicPlaybackService.EXTRA_URIS, ArrayList(tracks.map { it.uri.toString() }))
+            putStringArrayListExtra(MusicPlaybackService.EXTRA_TITLES, ArrayList(tracks.map { it.title }))
+            putExtra(MusicPlaybackService.EXTRA_INDEX, index)
+        }
         try {
-            player = MediaPlayer().apply {
-                setDataSource(this@MainActivity, tracks[index].uri)
-                setOnPreparedListener {
-                    isPreparing = false; it.start(); playButton.text = "Ⅱ"; renderTracks()
-                }
-                setOnCompletionListener { playAt(currentIndex + 1) }
-                setOnErrorListener { _, _, _ ->
-                    isPreparing = false; playButton.text = "▶"
-                    Toast.makeText(this@MainActivity, "Şarkı açılamadı.", Toast.LENGTH_SHORT).show(); true
-                }
-                prepareAsync()
-            }
+            if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
         } catch (_: Exception) {
-            isPreparing = false; playButton.text = "▶"
-            Toast.makeText(this, "Bu dosya oynatılamadı.", Toast.LENGTH_SHORT).show()
+            isPlayingUi = false
+            playButton.text = "▶"
+            Toast.makeText(this, "Müzik servisi başlatılamadı.", Toast.LENGTH_LONG).show()
         }
     }
 
     private fun seekBy(deltaMs: Int) {
-        val p = player
-        if (p == null || isPreparing) {
-            Toast.makeText(this, "Önce bir şarkı başlat.", Toast.LENGTH_SHORT).show()
-            return
-        }
-        try {
-            val target = (p.currentPosition + deltaMs).coerceIn(0, p.duration.coerceAtLeast(0))
-            p.seekTo(target)
-        } catch (_: IllegalStateException) {
-            Toast.makeText(this, "Şarkı şu anda ileri/geri sarılamıyor.", Toast.LENGTH_SHORT).show()
-        }
+        val action = if (deltaMs < 0) MusicPlaybackService.ACTION_REWIND else MusicPlaybackService.ACTION_FORWARD
+        startService(serviceIntent(action))
     }
 
     private fun togglePlayback() {
-        val p = player
-        if (p == null) {
-            if (tracks.isNotEmpty()) playAt(if (currentIndex >= 0) currentIndex else 0)
+        if (currentIndex < 0) {
+            if (tracks.isNotEmpty()) playAt(0)
             else Toast.makeText(this, "Önce müzik ekle.", Toast.LENGTH_SHORT).show()
             return
         }
-        if (isPreparing) return
-        if (p.isPlaying) { p.pause(); playButton.text = "▶" } else { p.start(); playButton.text = "Ⅱ" }
+        startService(serviceIntent(MusicPlaybackService.ACTION_TOGGLE))
+        isPlayingUi = !isPlayingUi
+        playButton.text = if (isPlayingUi) "Ⅱ" else "▶"
         renderTracks()
     }
 
@@ -535,7 +528,7 @@ class MainActivity : Activity() {
             }
             return
         }
-        if (index == currentIndex && player != null) {
+        if (index == currentIndex && currentIndex >= 0) {
             togglePlayback()
         } else {
             playAt(index)
@@ -543,20 +536,13 @@ class MainActivity : Activity() {
     }
 
     private fun stopPlayback() {
-        playbackToken++
-        isPreparing = false
-        player?.setOnPreparedListener(null)
-        player?.setOnCompletionListener(null)
-        player?.setOnErrorListener(null)
-        player?.release()
-        player = null
+        startService(serviceIntent(MusicPlaybackService.ACTION_STOP))
+        isPlayingUi = false
         currentIndex = -1
         playButton.text = "▶"
         nowTitle.text = "Henüz şarkı çalmıyor"
         renderTracks()
     }
 
-    override fun onDestroy() {
-        player?.release(); player = null; super.onDestroy()
-    }
+    override fun onDestroy() { super.onDestroy() }
 }
