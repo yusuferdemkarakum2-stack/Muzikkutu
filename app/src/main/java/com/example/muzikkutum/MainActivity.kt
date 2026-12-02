@@ -77,6 +77,25 @@ class MainActivity : Activity() {
         }
         top.addView(brand); top.addView(addTop); root.addView(top)
 
+        // Hızlı oynatma kontrolleri: diğer alanlara dokunmak oynatmayı durdurmaz.
+        val topControls = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
+            background = rounded(Color.rgb(35, 30, 57), 16f)
+            layoutParams = LinearLayout.LayoutParams(-1, dp(54)).apply { topMargin = dp(14) }
+        }
+        fun controlButton(label: String, action: () -> Unit, size: Float = 18f): TextView =
+            text(label, size, Color.WHITE, true).apply {
+                gravity = Gravity.CENTER
+                setPadding(dp(13), dp(8), dp(13), dp(8))
+                setOnClickListener { action() }
+            }
+        topControls.addView(controlButton("|◀", { playAt(currentIndex - 1) }))
+        topControls.addView(controlButton("−10", { seekBy(-10_000) }, 14f))
+        topControls.addView(controlButton("▶ / Ⅱ", { togglePlayback() }, 16f))
+        topControls.addView(controlButton("+10", { seekBy(10_000) }, 14f))
+        topControls.addView(controlButton("▶|", { playAt(currentIndex + 1) }))
+        root.addView(topControls)
+
         val searchWrap = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             background = rounded(panel, 16f); setPadding(dp(14), 0, dp(14), 0)
@@ -459,6 +478,20 @@ class MainActivity : Activity() {
         } catch (_: Exception) {
             isPreparing = false; playButton.text = "▶"
             Toast.makeText(this, "Bu dosya oynatılamadı.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun seekBy(deltaMs: Int) {
+        val p = player
+        if (p == null || isPreparing) {
+            Toast.makeText(this, "Önce bir şarkı başlat.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        try {
+            val target = (p.currentPosition + deltaMs).coerceIn(0, p.duration.coerceAtLeast(0))
+            p.seekTo(target)
+        } catch (_: IllegalStateException) {
+            Toast.makeText(this, "Şarkı şu anda ileri/geri sarılamıyor.", Toast.LENGTH_SHORT).show()
         }
     }
 
