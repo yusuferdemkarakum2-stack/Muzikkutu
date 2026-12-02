@@ -70,8 +70,17 @@ class MainActivity : Activity() {
         }
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val brand = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, -2, 1f) }
+        val cover = ImageView(this).apply {
+            setImageResource(R.drawable.ye_muzik_cover_image)
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            contentDescription = "YE Muzik neon kapak"
+            layoutParams = LinearLayout.LayoutParams(-1, dp(190)).apply { bottomMargin = dp(12) }
+            background = rounded(panel, 18f)
+            clipToOutline = true
+        }
         brand.addView(text("YE MUZIK", 12f, purple, true))
         brand.addView(text("Müziğin, senin dünyan.", 22f, Color.WHITE, true))
+
         val addTop = TextView(this).apply {
             text = "＋"; textSize = 30f; gravity = Gravity.CENTER; setTextColor(Color.WHITE)
             background = rounded(purple, 18f); setPadding(dp(14), 0, dp(14), dp(4))
