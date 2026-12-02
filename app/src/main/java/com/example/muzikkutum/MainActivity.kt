@@ -70,7 +70,7 @@ class MainActivity : Activity() {
         }
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val brand = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, -2, 1f) }
-        brand.addView(text("MÜZİK KUTUM", 12f, purple, true))
+        brand.addView(text("YE MUZIK", 12f, purple, true))
         brand.addView(text("Müziğin, senin dünyan.", 22f, Color.WHITE, true))
         val addTop = TextView(this).apply {
             text = "＋"; textSize = 30f; gravity = Gravity.CENTER; setTextColor(Color.WHITE)
