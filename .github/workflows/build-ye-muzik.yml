@@ -42,6 +42,7 @@ jobs:
 
       - name: Install Android SDK
         uses: android-actions/setup-android@v3
+        continue-on-error: true
 
       - name: Install Apktool and Android build tools
         run: |
