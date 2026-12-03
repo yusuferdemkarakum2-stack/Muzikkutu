@@ -25,9 +25,6 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Install Android build tools
-        uses: android-actions/setup-android@v3
-
       - name: Download MYT release asset
         env:
           GH_TOKEN: ${{ github.token }}
@@ -70,7 +67,9 @@ jobs:
           sudo chmod +x /usr/local/bin/apktool
           curl -fsSL "$JADX_URL" -o /tmp/jadx.zip
           sudo unzip -q /tmp/jadx.zip -d /opt/jadx
-          sudo ln -sf /opt/jadx/bin/jadx /usr/local/bin/jadx
+          JADX_BIN="$(find /opt/jadx -type f -path '*/bin/jadx' -print -quit)"
+          test -n "$JADX_BIN"
+          sudo ln -sf "$JADX_BIN" /usr/local/bin/jadx
           apktool --version
           jadx --version
 
@@ -80,12 +79,8 @@ jobs:
           mkdir -p output/apktool output/jadx
           apktool d -f input/base.apk -o output/apktool
           jadx --no-res -d output/jadx input/base.apk
-          sdkmanager "build-tools;35.0.0" >/dev/null
-          AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt"
-          APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
-          "$AAPT" dump badging input/base.apk > output/aapt-badging.txt
-          "$AAPT" dump permissions input/base.apk > output/permissions.txt
-          "$APKSIGNER" verify --verbose --print-certs input/base.apk > output/signature.txt 2>&1 || true
+          unzip -p input/base.apk AndroidManifest.xml > output/AndroidManifest.binary.xml || true
+          unzip -l input/base.apk | grep -E 'resources.arsc|res/|classes([0-9]+)?\\.dex' > output/key-apk-entries.txt || true
           find output/apktool/res -maxdepth 2 -type f | sort > output/resource-files.txt
           find output/jadx -type f -name '*.java' | sort > output/java-files.txt
           grep -RniE 'app_name|applicationLabel|label=' output/apktool/res output/apktool/AndroidManifest.xml > output/app-label-candidates.txt || true
@@ -96,11 +91,8 @@ jobs:
             echo
             echo "This workflow only downloads and analyzes the Release asset. It does not modify or rebuild the APK."
             echo
-            echo "## Package metadata"
-            cat output/aapt-badging.txt
-            echo
-            echo "## Signature"
-            cat output/signature.txt
+            echo "## Decoded manifest"
+            sed -n '1,240p' output/apktool/AndroidManifest.xml
             echo
             echo "## File counts"
             printf 'Decoded resource files: '; find output/apktool/res -type f | wc -l
