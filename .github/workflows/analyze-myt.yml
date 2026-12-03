@@ -117,3 +117,5 @@ jobs:
           if-no-files-found: error
           compression-level: 6
           retention-days: 14
+
+# Trigger analysis on workflow installation commit.
