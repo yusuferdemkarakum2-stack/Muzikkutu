@@ -40,6 +40,9 @@ jobs:
           cp "$BASE" input/base.apk
           sha256sum input/source.apks input/base.apk > output/source-checksums.txt
 
+      - name: Install Android SDK
+        uses: android-actions/setup-android@v3
+
       - name: Install Apktool and Android build tools
         run: |
           set -euo pipefail
@@ -95,6 +98,7 @@ jobs:
           apksigner sign --ks output/ye-muzik-release.jks --ks-pass pass:changeit --key-pass pass:changeit \
             --out output/YE-Muzik.apk output/YE-Muzik-aligned.apk
           apksigner verify --verbose --print-certs output/YE-Muzik.apk > output/signature-verification.txt
+          rm -f output/ye-muzik-release.jks
           aapt dump badging output/YE-Muzik.apk > output/package-info.txt
           sha256sum output/YE-Muzik.apk > output/YE-Muzik.sha256
           cat > output/BUILD-NOTES.txt <<'EOF'
@@ -102,13 +106,13 @@ jobs:
           - Built from the base.apk split extracted from MYT.Muzik_6.3.5.apks.
           - Manifest package changed to com.yemuzik.player.
           - Visible application label and matching text resources changed to YE Muzik.
-          - Signed with a newly generated test/release keystore included in this artifact.
+          - Signed with a temporary generated key; the private keystore is not distributed.
           - This is a first rebrand build, not a completed feature conversion.
           - Ads SDK code/components have NOT been removed in this build.
           - MYT/YouTube playback and download behavior has NOT been modified.
           - The original APKS contained split APKs; this artifact is the rebuilt base APK only.
             Device installation/launch and split compatibility still require testing.
-          - Keystore password is changeit for this test build. Replace with a privately managed key before public distribution.
+          - This temporary signing key is not suitable for future in-place app updates.
           EOF
 
       - name: Upload YE Muzik build
