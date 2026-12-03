@@ -67,7 +67,8 @@ jobs:
       - name: Rebuild and sign
         run: |
           set -euo pipefail
-          apktool b decoded -o YE-Muzik-unsigned.apk
+          # AAPT2 handles newer Android resource tables more reliably than legacy AAPT.
+          apktool b --use-aapt2 decoded -o YE-Muzik-unsigned.apk
           zipalign -f 4 YE-Muzik-unsigned.apk YE-Muzik-aligned.apk
           keytool -genkeypair -keystore ye-release.jks -storepass changeit -keypass changeit -alias yemuzik -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=YE Muzik, C=TR"
           apksigner sign --ks ye-release.jks --ks-pass pass:changeit --key-pass pass:changeit --out YE-Muzik-6.3.5.apk YE-Muzik-aligned.apk
