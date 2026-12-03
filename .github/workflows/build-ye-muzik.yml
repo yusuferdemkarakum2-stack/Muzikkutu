@@ -51,7 +51,7 @@ jobs:
           for p in root.rglob("*.xml"):
               try: s=p.read_text()
               except UnicodeDecodeError: continue
-              s=re.sub(r'(@[A-Za-z0-9_]+)/\$([A-Za-z0-9_]+)',r'\1x\2',s)
+              s=re.sub(r'(@[A-Za-z0-9_]+)/\$([A-Za-z0-9_]+)',r'\1/x\2',s)
               s=re.sub(r'(name=")\$([A-Za-z0-9_]+)(")',r'\1x\2\3',s)
               # Android 14 private framework color aliases cannot be linked by AAPT2.
               # Keep each app resource name but give these fallback aliases a safe literal.
