@@ -26,9 +26,10 @@ jobs:
           curl -fL 'https://github.com/yusuferdemkarakum2-stack/Muzikkutu/releases/download/0.11/MYT.Muzik_6.3.5.apks' -o source.apks
           mkdir source
           unzip -q source.apks -d source
-          TOC_FILE="$(find source -type f -name toc.pb -print -quit)"
-          test -n "$TOC_FILE"
-          echo "Bundle metadata found at: $TOC_FILE"
+          echo "Archive contents:"
+          unzip -l source.apks | head -80
+          TOC_FILE="$(find source -type f -name toc.pb -print -quit || true)"
+          echo "TOC_FILE=$TOC_FILE"
           find source -type f -name '*.apk' -print
           test "$(find source -type f -name '*.apk' | wc -l)" -ge 2
       - name: Install build tools
@@ -98,9 +99,11 @@ jobs:
           done < <(find source -type f -name '*.apk' | sort)
           # Retain bundletool toc.pb and original split paths; replace APK payloads.
           mkdir -p package
-          TOC_REL="${TOC_FILE#source/}"
-          mkdir -p "package/$(dirname "$TOC_REL")"
-          cp "$TOC_FILE" "package/$TOC_REL"
+          if [ -n "${TOC_FILE:-}" ]; then
+            TOC_REL="${TOC_FILE#source/}"
+            mkdir -p "package/$(dirname "$TOC_REL")"
+            cp "$TOC_FILE" "package/$TOC_REL"
+          fi
           while IFS= read -r oldapk; do
             name="$(basename "$oldapk" .apk)"
             rel="${oldapk#source/}"
