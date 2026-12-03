@@ -24,17 +24,11 @@ jobs:
         run: |
           set -euo pipefail
           curl -fL 'https://github.com/yusuferdemkarakum2-stack/Muzikkutu/releases/download/0.11/MYT.Muzik_6.3.5.apks' -o source.apks
-          mkdir splits
-          unzip -q source.apks -d splits
-          echo "Archive contents:"
-          unzip -Z1 source.apks | head -80
-          # A single-install APK must be the universal build, not base.apk from a split set.
-          UNIVERSAL="$(find splits -type f -name universal.apk -print -quit)"
-          if [ -z "$UNIVERSAL" ]; then
-            echo "::error::The supplied APKS archive has no universal.apk. A base.apk extracted from a split bundle is not a complete installable app."
-            exit 1
-          fi
-          cp "$UNIVERSAL" base.apk
+          mkdir source
+          unzip -q source.apks -d source
+          test -f source/toc.pb
+          find source -type f -name '*.apk' -print
+          test "$(find source -type f -name '*.apk' | wc -l)" -ge 2
       - name: Install build tools
         run: |
           sudo apt-get update
@@ -42,38 +36,44 @@ jobs:
           SDK="$ANDROID_HOME"
           yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" "build-tools;35.0.0" >/dev/null || true
           echo "$SDK/build-tools/35.0.0" >> "$GITHUB_PATH"
-      - name: Rebrand app label and launcher icon
+      - name: Rebrand every split and create signed APKS set
         run: |
           set -euo pipefail
-          apktool d -f base.apk -o decoded
-          # Change the Android application ID so MYT and YE Muzik can be installed side by side.
-          sed -i 's/package="com.lmr.lfm"/package="com.lmr.yemuzik"/' decoded/AndroidManifest.xml
-          grep -q 'package="com.lmr.yemuzik"' decoded/AndroidManifest.xml
-          python3 - <<'PY'
+          mkdir -p rebuilt decoded
+          KEYSTORE="$GITHUB_WORKSPACE/ye-release.jks"
+          keytool -genkeypair -keystore "$KEYSTORE" -storepass changeit -keypass changeit -alias yemuzik -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=YE Muzik, C=TR"
+          i=0
+          while IFS= read -r apk; do
+            i=$((i+1))
+            name="$(basename "$apk" .apk)"
+            out="decoded/$name"
+            apktool d -f "$apk" -o "$out"
+            # Give YE Muzik its own Android application ID in every split.
+            sed -i 's/com\.lmr\.lfm/com.lmr.yemuzik/g' "$out/AndroidManifest.xml"
+            if [ "$name" = "base" ]; then
+              python3 - "$out" <<'PY'
           from pathlib import Path
-          import re
-          root=Path("decoded/res")
-          # Normalize Apktool's generated '$'-prefixed resource filenames.
-          for p in sorted(root.rglob("*"), key=lambda x: len(x.parts), reverse=True):
+          import re,sys
+          root=Path(sys.argv[1])
+          res=root/"res"
+          for p in sorted(res.rglob("*"), key=lambda x: len(x.parts), reverse=True):
               if p.is_file() and "$" in p.name:
                   p.rename(p.with_name(p.name.replace("$","x")))
-          for p in root.rglob("*.xml"):
+          for p in res.rglob("*.xml"):
               try: s=p.read_text()
               except UnicodeDecodeError: continue
               s=re.sub(r'(@[A-Za-z0-9_]+)/\$([A-Za-z0-9_]+)',r'\1/x\2',s)
               s=re.sub(r'(name=")\$([A-Za-z0-9_]+)(")',r'\1x\2\3',s)
-              # Android 14 private framework color aliases cannot be linked by AAPT2.
-              # Keep each app resource name but give these fallback aliases a safe literal.
               if p.parent.name == "values-v34" and p.name == "colors.xml":
                   s=re.sub(r'(@android:color/[A-Za-z0-9_]+)', '#FF808080', s)
               p.write_text(s)
-          p=Path("decoded/res/values/strings.xml")
-          s=p.read_text()
+          strings=res/"values/strings.xml"
+          s=strings.read_text()
           s,n=re.subn(r'(<string name="app_name">).*?(</string>)',r'\1YE Muzik\2',s,count=1)
           if not n: raise SystemExit("app_name resource missing")
-          p.write_text(s)
+          strings.write_text(s)
           PY
-          cat > logo.svg <<'SVG'
+              cat > logo.svg <<'SVG'
           <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
             <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#8B5CF6"/><stop offset="1" stop-color="#06B6D4"/></linearGradient></defs>
             <rect width="512" height="512" rx="112" fill="#101020"/>
@@ -82,27 +82,42 @@ jobs:
             <path d="M122 390h268" stroke="#F5F3FF" stroke-width="14" stroke-linecap="round"/>
           </svg>
           SVG
-          for d in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
-            case "$d" in mdpi) px=48;; hdpi) px=72;; xhdpi) px=96;; xxhdpi) px=144;; xxxhdpi) px=192;; esac
-            mkdir -p "decoded/res/mipmap-$d"
-            convert -background none logo.svg -resize "${px}x${px}" "decoded/res/mipmap-$d/ic_launcher.png"
+              for d in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
+                case "$d" in mdpi) px=48;; hdpi) px=72;; xhdpi) px=96;; xxhdpi) px=144;; xxxhdpi) px=192;; esac
+                mkdir -p "$out/res/mipmap-$d"
+                convert -background none logo.svg -resize "${px}x${px}" "$out/res/mipmap-$d/ic_launcher.png"
+              done
+            fi
+            grep -q 'package="com.lmr.yemuzik"' "$out/AndroidManifest.xml"
+            apktool b --use-aapt2 "$out" -o "rebuilt/$name-unsigned.apk"
+            zipalign -f 4 "rebuilt/$name-unsigned.apk" "rebuilt/$name-aligned.apk"
+            apksigner sign --ks "$KEYSTORE" --ks-pass pass:changeit --key-pass pass:changeit --out "rebuilt/$name.apk" "rebuilt/$name-aligned.apk"
+            apksigner verify --verbose "rebuilt/$name.apk"
+          done < <(find source -type f -name '*.apk' | sort)
+          # Retain bundletool toc.pb and original split paths; replace APK payloads.
+          mkdir -p package
+          cp source/toc.pb package/toc.pb
+          while IFS= read -r oldapk; do
+            name="$(basename "$oldapk" .apk)"
+            rel="${oldapk#source/}"
+            mkdir -p "package/$(dirname "$rel")"
+            cp "rebuilt/$name.apk" "package/$rel"
+          done < <(find source -type f -name '*.apk' | sort)
+          (cd package && zip -qr ../YE-Muzik-6.3.5.apkss .)
+          # Verify every split has the new package ID and all use the same signing certificate.
+          mkdir -p verify
+          unzip -q YE-Muzik-6.3.5.apkss -d verify
+          for apk in $(find verify -type f -name '*.apk'); do
+            aapt dump badging "$apk" | grep -q "com.lmr.yemuzik"
+            apksigner verify "$apk"
           done
-      - name: Rebuild and sign
-        run: |
-          set -euo pipefail
-          apktool b --use-aapt2 decoded -o YE-Muzik-unsigned.apk
-          zipalign -f 4 YE-Muzik-unsigned.apk YE-Muzik-aligned.apk
-          keytool -genkeypair -keystore ye-release.jks -storepass changeit -keypass changeit -alias yemuzik -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=YE Muzik, C=TR"
-          apksigner sign --ks ye-release.jks --ks-pass pass:changeit --key-pass pass:changeit --out YE-Muzik-6.3.5.apk YE-Muzik-aligned.apk
-          apksigner verify --verbose YE-Muzik-6.3.5.apk
-          aapt dump badging YE-Muzik-6.3.5.apk | tee package-info.txt
-          grep -q "com.lmr.yemuzik" package-info.txt
-          sha256sum YE-Muzik-6.3.5.apk > YE-Muzik-6.3.5.sha256
+          aapt dump badging rebuilt/base.apk | tee package-info.txt
+          sha256sum YE-Muzik-6.3.5.apkss > YE-Muzik-6.3.5.sha256
       - uses: actions/upload-artifact@v4
         with:
           name: YE-Muzik-6.3.5-rebranded
           path: |
-            YE-Muzik-6.3.5.apk
+            YE-Muzik-6.3.5.apks
             package-info.txt
             YE-Muzik-6.3.5.sha256
           if-no-files-found: error
