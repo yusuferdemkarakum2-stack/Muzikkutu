@@ -31,9 +31,9 @@ class MainActivity : Activity() {
     private lateinit var countLabel: TextView
     private lateinit var downloadsButton: TextView
     private var downloadedOnly = false
-    private val bg = Color.rgb(13, 14, 25)
-    private val panel = Color.rgb(25, 27, 44)
-    private val purple = Color.rgb(157, 108, 255)
+    private val bg = Color.rgb(12, 10, 23)
+    private val panel = Color.rgb(29, 23, 48)
+    private val purple = Color.rgb(166, 119, 255)
     private val muted = Color.rgb(157, 160, 180)
     private val pickAudio = 1001
 
@@ -81,6 +81,38 @@ class MainActivity : Activity() {
             setOnClickListener { chooseTracks() }
         }
         top.addView(brand); top.addView(addTop); root.addView(top)
+
+        // YE Muzik hero cover artwork
+        val hero = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(18), dp(16), dp(16), dp(16))
+            background = android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(91, 55, 160), Color.rgb(39, 30, 70), Color.rgb(24, 25, 43))
+            ).apply { cornerRadius = dp(24).toFloat() }
+            layoutParams = LinearLayout.LayoutParams(-1, dp(142)).apply { topMargin = dp(18) }
+        }
+        val coverDisc = TextView(this).apply {
+            text = "♫"; textSize = 42f; gravity = Gravity.CENTER; setTextColor(Color.WHITE)
+            background = android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(193, 157, 255), Color.rgb(111, 71, 190))
+            ).apply { shape = android.graphics.drawable.GradientDrawable.OVAL }
+            layoutParams = LinearLayout.LayoutParams(dp(88), dp(88))
+        }
+        val heroCopy = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), 0, 0, 0)
+        }
+        heroCopy.addView(text("YE MUZİK", 11f, Color.rgb(220, 204, 255), true))
+        val heroTitle = text("Müziğin\nsenin dünyan.", 21f, Color.WHITE, true)
+        heroTitle.setPadding(0, dp(5), 0, dp(5))
+        heroCopy.addView(heroTitle)
+        heroCopy.addView(text("Kütüphaneni keşfet ve dinlemeye başla", 11f, Color.rgb(213, 207, 231)))
+        hero.addView(coverDisc)
+        hero.addView(heroCopy, LinearLayout.LayoutParams(0, -1, 1f))
+        root.addView(hero)
 
         // Hızlı oynatma kontrolleri: diğer alanlara dokunmak oynatmayı durdurmaz.
         val topControls = LinearLayout(this).apply {
