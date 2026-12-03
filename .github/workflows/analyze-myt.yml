@@ -78,7 +78,12 @@ jobs:
           set -euo pipefail
           mkdir -p output/apktool output/jadx
           apktool d -f input/base.apk -o output/apktool
-          jadx --no-res -d output/jadx input/base.apk
+          set +e
+          jadx --no-res -d output/jadx input/base.apk 2>&1 | tee output/jadx-log.txt
+          JADX_EXIT=${PIPESTATUS[0]}
+          set -e
+          echo "$JADX_EXIT" > output/jadx-exit-code.txt
+          echo "JADX may return a non-zero code when individual classes fail; preserve partial decompilation for review."
           unzip -p input/base.apk AndroidManifest.xml > output/AndroidManifest.binary.xml || true
           unzip -l input/base.apk | grep -E 'resources.arsc|res/|classes([0-9]+)?\\.dex' > output/key-apk-entries.txt || true
           find output/apktool/res -maxdepth 2 -type f | sort > output/resource-files.txt
