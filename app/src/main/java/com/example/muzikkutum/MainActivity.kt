@@ -29,6 +29,8 @@ class MainActivity : Activity() {
     private lateinit var playButton: TextView
     private lateinit var search: EditText
     private lateinit var countLabel: TextView
+    private lateinit var downloadsButton: TextView
+    private var downloadedOnly = false
     private val bg = Color.rgb(13, 14, 25)
     private val panel = Color.rgb(25, 27, 44)
     private val purple = Color.rgb(157, 108, 255)
@@ -133,6 +135,18 @@ class MainActivity : Activity() {
             setOnClickListener { showJamendoSearchDialog() }
         }
         root.addView(onlineSearch)
+
+        downloadsButton = TextView(this).apply {
+            text = "⬇  İndirilenler"
+            textSize = 14f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            background = rounded(Color.rgb(55, 45, 82), 14f)
+            layoutParams = LinearLayout.LayoutParams(-1, dp(46)).apply { bottomMargin = dp(14) }
+            setOnClickListener {
+                downloadedOnly = !downloadedOnly
+                renderTracks()
+            }
+        }
+        root.addView(downloadsButton)
 
         val googleSearch = TextView(this).apply {
             text = "⌕  Google'da müzik ara"
@@ -422,7 +436,14 @@ class MainActivity : Activity() {
         if (!::listBox.isInitialized) return
         listBox.removeAllViews()
         val query = if (::search.isInitialized) search.text.toString().trim().lowercase() else ""
-        val filtered = tracks.withIndex().filter { it.value.title.lowercase().contains(query) }
+        val filtered = tracks.withIndex().filter {
+            val isDownloaded = it.value.uri.scheme == "file" && (it.value.uri.path ?: "").startsWith(File(filesDir, "music").absolutePath)
+            (!downloadedOnly || isDownloaded) && it.value.title.lowercase().contains(query)
+        }
+        if (::downloadsButton.isInitialized) {
+            val downloadedCount = tracks.count { it.uri.scheme == "file" && (it.uri.path ?: "").startsWith(File(filesDir, "music").absolutePath) }
+            downloadsButton.text = if (downloadedOnly) "♫  Tüm şarkılar ($downloadedCount)" else "⬇  İndirilenler ($downloadedCount)"
+        }
         if (::countLabel.isInitialized) countLabel.text = "\${tracks.size} parça"
         if (filtered.isEmpty()) {
             val empty = LinearLayout(this).apply {
@@ -442,6 +463,26 @@ class MainActivity : Activity() {
                 setPadding(dp(12), dp(11), dp(12), dp(11))
                 layoutParams = LinearLayout.LayoutParams(-1, dp(68)).apply { bottomMargin = dp(8) }
                 setOnClickListener { onTrackSelected(index) }
+                setOnLongClickListener {
+                    val file = downloadedFile(track.uri)
+                    if (file != null) {
+                        android.app.AlertDialog.Builder(this@MainActivity)
+                            .setTitle("İndirilen müzik")
+                            .setMessage("${track.title} parçasını indirilenlerden silmek istiyor musun?")
+                            .setNegativeButton("Vazgeç", null)
+                            .setPositiveButton("Sil") { _, _ ->
+                                if (index == currentIndex) stopPlayback()
+                                file.delete()
+                                tracks.removeAt(index)
+                                if (currentIndex > index) currentIndex--
+                                saveTracks(); renderTracks()
+                                Toast.makeText(this@MainActivity, "İndirilen parça silindi.", Toast.LENGTH_SHORT).show()
+                            }.show()
+                    } else {
+                        Toast.makeText(this@MainActivity, "Bu parça uygulama içinden indirilen bir dosya değil.", Toast.LENGTH_SHORT).show()
+                    }
+                    true
+                }
             }
             val icon = TextView(this).apply {
                 text = if (index == currentIndex) "♫" else "♪"; textSize = 22f; gravity = Gravity.CENTER
@@ -501,18 +542,30 @@ class MainActivity : Activity() {
         renderTracks()
     }
 
+    private fun downloadedFile(uri: Uri): File? {
+        if (uri.scheme != "file") return null
+        val file = File(uri.path ?: return null).canonicalFile
+        val musicDir = File(filesDir, "music").canonicalFile
+        return if (file.path.startsWith(musicDir.path + File.separator) && file.isFile) file else null
+    }
+
     private fun saveTracks() {
-        val array = JSONArray(); tracks.forEach { array.put(it.uri.toString()) }
-        getSharedPreferences("music_library", MODE_PRIVATE).edit().putString("uris", array.toString()).apply()
+        val prefs = getSharedPreferences("music_library", MODE_PRIVATE)
+        val uris = JSONArray(); val titles = JSONArray()
+        tracks.forEach { uris.put(it.uri.toString()); titles.put(it.title) }
+        prefs.edit().putString("uris", uris.toString()).putString("titles", titles.toString()).apply()
     }
 
     private fun loadTracks() {
-        val raw = getSharedPreferences("music_library", MODE_PRIVATE).getString("uris", "[]") ?: "[]"
+        val prefs = getSharedPreferences("music_library", MODE_PRIVATE)
+        val raw = prefs.getString("uris", "[]") ?: "[]"
+        val savedTitles = try { JSONArray(prefs.getString("titles", "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
         try {
             val array = JSONArray(raw)
             for (i in 0 until array.length()) {
                 val uri = Uri.parse(array.getString(i))
-                tracks.add(Track(uri, displayName(uri)))
+                val title = savedTitles.optString(i).takeIf { it.isNotBlank() } ?: displayName(uri)
+                if (uri.scheme != "file" || File(uri.path ?: "").exists()) tracks.add(Track(uri, title))
             }
         } catch (_: Exception) {}
     }
