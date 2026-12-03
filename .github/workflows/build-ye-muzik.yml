@@ -40,9 +40,25 @@ jobs:
         run: |
           set -euo pipefail
           apktool d -f base.apk -o decoded
+          # Apktool exposes some framework-generated resource names beginning with '$'.
+          # Android's resource compiler rejects those names, so normalize filenames and
+          # their resource-table/XML references consistently while retaining resource IDs.
           python3 - <<'PY'
           from pathlib import Path
           import re
+          root=Path("decoded/res")
+          for p in sorted(root.rglob("*"), key=lambda x: len(x.parts), reverse=True):
+              if p.is_file() and "$" in p.name:
+                  q=p.with_name(p.name.replace("$","x"))
+                  p.rename(q)
+          for p in root.rglob("*.xml"):
+              try:
+                  s=p.read_text()
+              except UnicodeDecodeError:
+                  continue
+              s=re.sub(r'(@[A-Za-z0-9_]+)/\$([A-Za-z0-9_]+)',r'\1x\2',s)
+              s=re.sub(r'(name=")\$([A-Za-z0-9_]+)(")',r'\1x\2\3',s)
+              p.write_text(s)
           p=Path("decoded/res/values/strings.xml")
           s=p.read_text()
           s,n=re.subn(r'(<string name="app_name">).*?(</string>)',r'\1YE Muzik\2',s,count=1)
@@ -67,7 +83,6 @@ jobs:
       - name: Rebuild and sign
         run: |
           set -euo pipefail
-          # AAPT2 handles newer Android resource tables more reliably than legacy AAPT.
           apktool b --use-aapt2 decoded -o YE-Muzik-unsigned.apk
           zipalign -f 4 YE-Muzik-unsigned.apk YE-Muzik-aligned.apk
           keytool -genkeypair -keystore ye-release.jks -storepass changeit -keypass changeit -alias yemuzik -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=YE Muzik, C=TR"
