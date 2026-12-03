@@ -1,0 +1,120 @@
+name: Build YE Muzik from MYT package
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["main"]
+    paths:
+      - ".github/workflows/build-ye-muzik.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  rebrand:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Set up Java and Android build tools
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Download MYT APKS release asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p input work output
+          curl -fsSL -H "Accept: application/vnd.github+json" -H "Authorization: Bearer $GH_TOKEN" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/releases/tags/0.11" -o release.json
+          ID="$(jq -r '.assets[] | select(.name=="MYT.Muzik_6.3.5.apks") | .id' release.json)"
+          test -n "$ID" && test "$ID" != null
+          curl -fL -H "Accept: application/octet-stream" -H "Authorization: Bearer $GH_TOKEN" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/releases/assets/$ID" -o input/source.apks
+          unzip -t input/source.apks
+          unzip -q input/source.apks -d input/splits
+          BASE="$(find input/splits -name base.apk -print -quit)"
+          test -n "$BASE"
+          cp "$BASE" input/base.apk
+          sha256sum input/source.apks input/base.apk > output/source-checksums.txt
+
+      - name: Install Apktool and Android build tools
+        run: |
+          set -euo pipefail
+          URL="$(curl -fsSL https://api.github.com/repos/iBotPeaches/Apktool/releases/latest | jq -r '.assets[] | select(.name|endswith(".jar")) | .browser_download_url' | head -n1)"
+          curl -fsSL "$URL" -o /tmp/apktool.jar
+          printf '#!/usr/bin/env bash\nexec java -jar /tmp/apktool.jar "$@"\n' | sudo tee /usr/local/bin/apktool >/dev/null
+          sudo chmod +x /usr/local/bin/apktool
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platform-tools" "build-tools;35.0.0" >/dev/null
+          echo "$ANDROID_HOME/build-tools/35.0.0" >> "$GITHUB_PATH"
+
+      - name: Decode and rebrand resources
+        run: |
+          set -euo pipefail
+          apktool d -f input/base.apk -o work/decoded
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          root = Path("work/decoded")
+          manifest = root / "AndroidManifest.xml"
+          s = manifest.read_text()
+          s = re.sub(r'package="[^"]+"', 'package="com.yemuzik.player"', s, count=1)
+          s = re.sub(r'android:label="@string/[^"]+"', 'android:label="YE Muzik"', s, count=1)
+          s = s.replace('MYT', 'YE Muzik').replace('Myt', 'YE Muzik').replace('myt', 'ye_muzik')
+          manifest.write_text(s)
+          for p in (root / "res").glob("values*/strings.xml"):
+              t = p.read_text(errors="ignore")
+              t = re.sub(r'(<string\s+name="(?:app_name|application_name)"[^>]*>).*?(</string>)', r'\1YE Muzik\2', t, flags=re.S)
+              t = t.replace("MYT Music", "YE Muzik").replace("MYT Müzik", "YE Muzik")
+              p.write_text(t)
+          # Remove original brand strings from common resource text files only; do not alter executable DEX code.
+          for p in (root / "res").rglob("*.xml"):
+              if p.name == "strings.xml":
+                  continue
+              try:
+                  t = p.read_text()
+                  t = t.replace("MYT Music", "YE Muzik").replace("MYT Müzik", "YE Muzik")
+                  p.write_text(t)
+              except UnicodeDecodeError:
+                  pass
+          print("Manifest and text resources rebranded. Executable code and ad SDKs are unchanged.")
+          PY
+          grep -nE 'manifest|application|activity' work/decoded/AndroidManifest.xml | head -40 > output/manifest-summary.txt
+
+      - name: Build and sign YE Muzik APK
+        run: |
+          set -euo pipefail
+          apktool b work/decoded -o output/YE-Muzik-unsigned.apk
+          zipalign -f -p 4 output/YE-Muzik-unsigned.apk output/YE-Muzik-aligned.apk
+          keytool -genkeypair -v -keystore output/ye-muzik-release.jks -storepass changeit -keypass changeit \
+            -alias yemuzik -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=YE Muzik, OU=Apps, O=YE Muzik, L=Unknown, ST=Unknown, C=TR"
+          apksigner sign --ks output/ye-muzik-release.jks --ks-pass pass:changeit --key-pass pass:changeit \
+            --out output/YE-Muzik.apk output/YE-Muzik-aligned.apk
+          apksigner verify --verbose --print-certs output/YE-Muzik.apk > output/signature-verification.txt
+          aapt dump badging output/YE-Muzik.apk > output/package-info.txt
+          sha256sum output/YE-Muzik.apk > output/YE-Muzik.sha256
+          cat > output/BUILD-NOTES.txt <<'EOF'
+          YE Muzik initial rebrand build
+          - Built from the base.apk split extracted from MYT.Muzik_6.3.5.apks.
+          - Manifest package changed to com.yemuzik.player.
+          - Visible application label and matching text resources changed to YE Muzik.
+          - Signed with a newly generated test/release keystore included in this artifact.
+          - This is a first rebrand build, not a completed feature conversion.
+          - Ads SDK code/components have NOT been removed in this build.
+          - MYT/YouTube playback and download behavior has NOT been modified.
+          - The original APKS contained split APKs; this artifact is the rebuilt base APK only.
+            Device installation/launch and split compatibility still require testing.
+          - Keystore password is changeit for this test build. Replace with a privately managed key before public distribution.
+          EOF
+
+      - name: Upload YE Muzik build
+        uses: actions/upload-artifact@v4
+        with:
+          name: YE-Muzik-first-rebrand-build
+          path: output/
+          if-no-files-found: error
+          retention-days: 30
