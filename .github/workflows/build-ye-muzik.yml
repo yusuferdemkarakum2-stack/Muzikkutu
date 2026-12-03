@@ -40,30 +40,28 @@ jobs:
         run: |
           set -euo pipefail
           apktool d -f base.apk -o decoded
-          # Apktool exposes some framework-generated resource names beginning with '$'.
-          # Android's resource compiler rejects those names, so normalize filenames and
-          # their resource-table/XML references consistently while retaining resource IDs.
           python3 - <<'PY'
           from pathlib import Path
           import re
           root=Path("decoded/res")
+          # Normalize Apktool's generated '$'-prefixed resource filenames.
           for p in sorted(root.rglob("*"), key=lambda x: len(x.parts), reverse=True):
               if p.is_file() and "$" in p.name:
-                  q=p.with_name(p.name.replace("$","x"))
-                  p.rename(q)
+                  p.rename(p.with_name(p.name.replace("$","x")))
           for p in root.rglob("*.xml"):
-              try:
-                  s=p.read_text()
-              except UnicodeDecodeError:
-                  continue
+              try: s=p.read_text()
+              except UnicodeDecodeError: continue
               s=re.sub(r'(@[A-Za-z0-9_]+)/\$([A-Za-z0-9_]+)',r'\1x\2',s)
               s=re.sub(r'(name=")\$([A-Za-z0-9_]+)(")',r'\1x\2\3',s)
+              # Android 14 private framework color aliases cannot be linked by AAPT2.
+              # Keep each app resource name but give these fallback aliases a safe literal.
+              if p.parent.name == "values-v34" and p.name == "colors.xml":
+                  s=re.sub(r'(@android:color/[A-Za-z0-9_]+)', '#FF808080', s)
               p.write_text(s)
           p=Path("decoded/res/values/strings.xml")
           s=p.read_text()
           s,n=re.subn(r'(<string name="app_name">).*?(</string>)',r'\1YE Muzik\2',s,count=1)
-          if not n:
-              raise SystemExit("app_name resource missing")
+          if not n: raise SystemExit("app_name resource missing")
           p.write_text(s)
           PY
           cat > logo.svg <<'SVG'
