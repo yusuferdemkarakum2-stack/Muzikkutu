@@ -110,16 +110,16 @@ jobs:
             mkdir -p "package/$(dirname "$rel")"
             cp "rebuilt/$name.apk" "package/$rel"
           done < <(find source -type f -name '*.apk' | sort)
-          (cd package && zip -qr ../YE-Muzik-6.3.5.apkss .)
+          (cd package && zip -qr ../YE-Muzik-6.3.5.apks .)
           # Verify every split has the new package ID and all use the same signing certificate.
           mkdir -p verify
-          unzip -q YE-Muzik-6.3.5.apkss -d verify
+          unzip -q YE-Muzik-6.3.5.apks -d verify
           for apk in $(find verify -type f -name '*.apk'); do
             aapt dump badging "$apk" | grep -q "com.lmr.yemuzik"
             apksigner verify "$apk"
           done
           aapt dump badging rebuilt/base.apk | tee package-info.txt
-          sha256sum YE-Muzik-6.3.5.apkss > YE-Muzik-6.3.5.sha256
+          sha256sum YE-Muzik-6.3.5.apks > YE-Muzik-6.3.5.sha256
       - uses: actions/upload-artifact@v4
         with:
           name: YE-Muzik-6.3.5-rebranded
