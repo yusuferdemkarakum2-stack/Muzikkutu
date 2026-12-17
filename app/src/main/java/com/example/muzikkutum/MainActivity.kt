@@ -485,11 +485,16 @@ class MainActivity : Activity() {
         listBox.removeAllViews()
         val query = if (::search.isInitialized) search.text.toString().trim().lowercase() else ""
         val filtered = tracks.withIndex().filter {
-            val isDownloaded = it.value.uri.scheme == "file" && (it.value.uri.path ?: "").startsWith(File(filesDir, "music").absolutePath)
-            (!downloadedOnly || isDownloaded) && it.value.title.lowercase().contains(query)
+            // İndirilenler görünümünde uygulamaya eklenmiş cihaz müzikleri de gösterilir.
+            val isOnDevice = it.value.uri.scheme == "content" ||
+                (it.value.uri.scheme == "file" && (it.value.uri.path ?: "").startsWith(File(filesDir, "music").absolutePath))
+            (!downloadedOnly || isOnDevice) && it.value.title.lowercase().contains(query)
         }
         if (::downloadsButton.isInitialized) {
-            val downloadedCount = tracks.count { it.uri.scheme == "file" && (it.uri.path ?: "").startsWith(File(filesDir, "music").absolutePath) }
+            val downloadedCount = tracks.count { track ->
+                track.uri.scheme == "content" ||
+                    (track.uri.scheme == "file" && (track.uri.path ?: "").startsWith(File(filesDir, "music").absolutePath))
+            }
             downloadsButton.text = if (downloadedOnly) "♫  Tüm şarkılar ($downloadedCount)" else "⬇  İndirilenler ($downloadedCount)"
         }
         if (::countLabel.isInitialized) countLabel.text = "\${tracks.size} parça"
