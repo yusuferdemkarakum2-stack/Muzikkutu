@@ -30,6 +30,7 @@ class MainActivity : Activity() {
     private lateinit var search: EditText
     private lateinit var countLabel: TextView
     private lateinit var downloadsButton: TextView
+    private lateinit var pageScroll: ScrollView
     private var downloadedOnly = false
     private val bg = Color.rgb(12, 10, 23)
     private val panel = Color.rgb(29, 23, 48)
@@ -192,6 +193,8 @@ class MainActivity : Activity() {
             setOnClickListener {
                 downloadedOnly = !downloadedOnly
                 renderTracks()
+                // İndirilenler'e basıldığında liste bölümünü doğrudan ekrana getir.
+                pageScroll.post { pageScroll.smoothScrollTo(0, listBox.top) }
             }
         }
         root.addView(downloadsButton)
@@ -237,7 +240,7 @@ class MainActivity : Activity() {
         val next = text("▶|", 17f, muted, true).apply { setPadding(dp(10), 0, 0, 0); setOnClickListener { playAt(currentIndex + 1) } }
         mini.addView(disc); mini.addView(info); mini.addView(prev); mini.addView(playButton); mini.addView(stop); mini.addView(next)
         root.addView(mini)
-        val pageScroll = ScrollView(this).apply {
+        pageScroll = ScrollView(this).apply {
             isFillViewport = true
             addView(root)
         }
