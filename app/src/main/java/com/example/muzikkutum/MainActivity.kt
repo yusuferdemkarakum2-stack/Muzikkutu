@@ -212,9 +212,10 @@ class MainActivity : Activity() {
         val hint = text("Cihazından müzik ekle, kendi listeni oluştur.", 13f, muted)
         hint.setPadding(0, dp(5), 0, dp(14)); root.addView(hint)
 
-        val scroll = ScrollView(this).apply { isFillViewport = true }
+        // Şarkı listesini ana sayfa ile aynı kaydırma alanında tut.
+        // Önceki iç içe ScrollView düzeninde liste ekranın altında görünmeden kalabiliyordu.
         listBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        scroll.addView(listBox); root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(listBox, LinearLayout.LayoutParams(-1, -2))
 
         val mini = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
@@ -235,7 +236,13 @@ class MainActivity : Activity() {
         val stop = text("■", 16f, muted, true).apply { setPadding(dp(9), 0, 0, 0); setOnClickListener { stopPlayback() } }
         val next = text("▶|", 17f, muted, true).apply { setPadding(dp(10), 0, 0, 0); setOnClickListener { playAt(currentIndex + 1) } }
         mini.addView(disc); mini.addView(info); mini.addView(prev); mini.addView(playButton); mini.addView(stop); mini.addView(next)
-        root.addView(mini); setContentView(root); renderTracks()
+        root.addView(mini)
+        val pageScroll = ScrollView(this).apply {
+            isFillViewport = true
+            addView(root)
+        }
+        setContentView(pageScroll)
+        renderTracks()
     }
 
 
