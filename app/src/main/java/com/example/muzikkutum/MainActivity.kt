@@ -159,6 +159,22 @@ class MainActivity : Activity() {
         }
         root.addView(urlImport)
 
+        val noTubeButton = TextView(this).apply {
+            text = "🌐  noTube'u Aç"
+            textSize = 14f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            background = rounded(Color.rgb(55, 45, 82), 14f)
+            layoutParams = LinearLayout.LayoutParams(-1, dp(48)).apply { bottomMargin = dp(18) }
+            setOnClickListener {
+                val page = Uri.parse("https://notube.dev/tr")
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, page))
+                } catch (_: Exception) {
+                    Toast.makeText(this@MainActivity, "Tarayıcı açılamadı.", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+        root.addView(noTubeButton)
+
         val onlineSearch = TextView(this).apply {
             text = "♫  İnternetten müzik bul (Jamendo)"
             textSize = 14f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
